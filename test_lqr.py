@@ -12,21 +12,21 @@ from turning import _voltage_scale, _clamp
 # 1. КОЭФФИЦИЕНТЫ ДЛЯ ПОДБОРА (Меняй здесь, когда найдёшь идеал — перенеси в config.py)
 # ==============================================================================
 # Танковый разворот (обоими колёсами)
-TEST_TURN_K1 = TURN_K1              # Жёсткость доводки по углу (начни с 2.0 - 2.8)
-TEST_TURN_K2 = TURN_K2              # Гашение инерции по gyro_z (начни с 0.12 - 0.25)
-TEST_TURN_MIN_POWER = TURN_MIN_POWER  # Мин. мощность страгивания на финише (12 - 18)
-TEST_TURN_TOL = TURN_TOLERANCE      # Допуск остановки в градусах (0.5 - 1.0)
+TEST_TURN_K1 = TURN_K1                # Жёсткость доводки по углу
+TEST_TURN_K2 = TURN_K2                # Гашение инерции по gyro_z
+TEST_TURN_MIN_POWER = TURN_MIN_POWER  # Мин. мощность подхода к цели
+TEST_TURN_TOL = TURN_TOLERANCE        # Допуск остановки в градусах
 
 # Одноколёсный поворот (pivot)
-TEST_PIVOT_K1 = PIVOT_K1            # Жёсткость для одного колеса (начни с 3.0 - 4.0)
-TEST_PIVOT_K2 = PIVOT_K2            # Демпфер для одного колеса (начни с 0.20 - 0.35)
+TEST_PIVOT_K1 = PIVOT_K1              # Жёсткость для одного колеса
+TEST_PIVOT_K2 = PIVOT_K2              # Демпфер для одного колеса
 TEST_PIVOT_MIN_POWER = PIVOT_MIN_POWER
 TEST_PIVOT_TOL = PIVOT_TOLERANCE
 
 # Параметры тестовых поворотов
-TEST_POWER = 70                     # Максимальная мощность теста
-TEST_ANGLES = [90, -90, 180]        # Серия углов для танкового поворота (+ вправо, - влево)
-TEST_PIVOT = True                  # Поставь True, чтобы дополнительно протестировать pivot
+TEST_POWER = 70                       # Максимальная мощность теста
+TEST_ANGLES = [90, -90, 180]          # Серия углов для танкового поворота (+ вправо, - влево)
+TEST_PIVOT = True                     # Поставь True, чтобы дополнительно протестировать pivot
 
 
 def turn_lqr_debug(
@@ -52,6 +52,9 @@ def turn_lqr_debug(
     tol = tolerance if tolerance is not None else (TEST_PIVOT_TOL if is_pivot else TEST_TURN_TOL)
     p_max = abs(power)
 
+    # Порог страгивания на финише (чтобы моторы не зависали на последних 1.5°)
+    floor_power = 24.0 if is_pivot else 20.0
+
     start_heading = hub.imu.heading()
     state.heading = wrap_angle(state.heading + float(angle))
     target_heading = state.heading
@@ -62,6 +65,7 @@ def turn_lqr_debug(
 
     max_overshoot = 0.0
     turn_sign = 1 if angle >= 0 else -1
+    passed_halfway = False
 
     mode_name = "PIVOT RIGHT" if pivot == RIGHT else ("PIVOT LEFT" if pivot == LEFT else "TANK")
 
@@ -84,10 +88,14 @@ def turn_lqr_debug(
         err = wrap_angle(target_heading - current_heading)
         gyro_z = hub.imu.angular_velocity()[2]
 
-        # Фиксируем перелёт (когда робот проскочил цель по инерции)
-        overshoot = -err * turn_sign
-        if overshoot > max_overshoot:
-            max_overshoot = overshoot
+        if abs(err) < abs(angle) * 0.5:
+            passed_halfway = True
+
+        # Фиксируем перелёт только после прохождения половины угла (защита для 180°)
+        if passed_halfway:
+            overshoot = -err * turn_sign
+            if overshoot > max_overshoot:
+                max_overshoot = overshoot
 
         if abs(err) <= tol and abs(gyro_z) < 2.5:
             break
@@ -100,7 +108,7 @@ def turn_lqr_debug(
         pwr = _clamp(raw_power, -p_max, p_max)
 
         if abs(err) < 3.0:
-            effective_min = max(6.0, p_min * (abs(err) / 3.0))
+            effective_min = max(floor_power, p_min * (abs(err) / 3.0))
         else:
             effective_min = p_min
 
@@ -165,4 +173,4 @@ def run_lqr_test():
 
 
 if __name__ == "__main__":
-    run_lqr_test()
+    run_lqr_test()      
