@@ -1,6 +1,7 @@
 """
 mainHeaven.py — главный файл запуска и интерактивного меню выбора заездов (1–9)
 для хаба SPIKE Prime команды Heaven.
+Старт заезда: кнопка Bluetooth | Экстренная остановка: Центральная кнопка.
 """
 
 from Base import *
@@ -149,8 +150,6 @@ def play_finish_melody():
 def run_menu():
     """Соревновательное меню выбора 9 заездов на хабе SPIKE Prime."""
     total_runs = len(RUNS)
-
-    # Всегда стартуем с 1-го заезда (индекс 0) при включении программы
     current_index = 0
 
     print("=== HEAVEN MENU READY ===")
@@ -186,9 +185,8 @@ def run_menu():
             while any(hub.buttons.pressed()):
                 wait(10)
 
-        # ЦЕНТР: запуск выбранного заезда
-        elif Button.CENTER in pressed:
-            # Ждём отпускания кнопки, чтобы избежать случайного двойного старта
+        # BLUETOOTH: запуск выбранного заезда (Центральная кнопка останавливает программу)
+        elif Button.BLUETOOTH in pressed:
             while any(hub.buttons.pressed()):
                 wait(10)
 
@@ -205,7 +203,7 @@ def run_menu():
                 play_finish_melody()
                 wait(150)
 
-                # Автопереход на следующий заезд после успешного финиша (1 -> 2 -> ... -> 9 -> 1)
+                # Автопереход на следующий заезд после успешного финиша
                 current_index = (current_index + 1) % total_runs
                 try:
                     hub.system.storage(0, bytes([current_index]))

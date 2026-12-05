@@ -5,12 +5,13 @@ def run_2():
     set_heading(0)
 
     go(780, 15, 60, 37, 100, 1)
-    turn(40, -15, pivot=LEFT)
-    go(25, 30, 30, 30, 0, 1)
-    wait(1500)
-    go(-250, 15, 80, 37, 100, 1)
-    turn(60, 15, pivot=LEFT)
-    go(-600, 15, 80, 37, 100, 1)
+    turn(80, -38, pivot=LEFT)
+    go(50, 30, 30, 30, 0, 1)
+    wait(2000)
+    righta_dc(100, 420)
+    go(-50, 30, 30, 30, 0, 1)
+    turn(90, 38, pivot=LEFT)
+    go(-780, 15, 80, 37, 100, 1)
 
 if __name__ == "__main__":
     set_heading(0) 
