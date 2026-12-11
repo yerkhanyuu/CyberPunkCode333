@@ -138,7 +138,7 @@ VICTORY_MELODY = ["C5/8", "E5/8", "G5/8", "C6/4"]
 def play_finish_melody():
     """Проигрывает короткую победную мелодию после успешного финиша заезда."""
     try:
-        hub.speaker.volume(25)
+        hub.speaker.volume(30)
         hub.speaker.play_notes(VICTORY_MELODY, tempo=500)
     except Exception:
         pass

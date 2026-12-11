@@ -9,7 +9,7 @@ def run_7():
     righta(40, 40)
     righta(40, 20, wait=False)
     go(-145, 30, 40, 30, 0, 1)
-    righta(40, -70)
+    righta(40, -100)
     go(-320, 15, 80, 37, 0, 1)
 
 if __name__ == "__main__":
