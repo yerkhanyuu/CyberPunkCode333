@@ -51,23 +51,21 @@ def go(
     dist_mm,
     start_speed=20,
     max_speed=80,
-    end_speed=20,
-    brake_mm=80,
+    end_speed=15,
+    brake_mm=100,
     accel_rate=2.0,
     heading=None,
     kp=DRIVE_KP,
     ki=DRIVE_KI,
     kd=DRIVE_KD,
     brake=True,
+    hard_stop=True,
     stall_stop=True,
     timeout_ms=None,
 ):
     """
-    Плавное прямолинейное движение вперёд или назад с адаптивным PID по курсу.
-
-    Пример вызова:
-        go(500, 10, 80, 50, 100, 1)
-        go(-300, 15, 70, 20, 80, 1.5)
+    Плавное прямолинейное движение вперёд или назад с адаптивным PID по курсу
+    и жёсткой остановкой без инерции.
 
     Параметры:
         dist_mm     — дистанция в мм (+ вперёд, - назад)
@@ -79,6 +77,7 @@ def go(
         heading     — целевой курс в градусах (None = текущий абсолютный курс)
         kp, ki, kd  — коэффициенты PID-регулятора курса
         brake       — True: удержать моторы в конце (.hold()), False: плавный переход
+        hard_stop   — True: короткий контр-импульс перед .hold() для остановки без выбега
         stall_stop  — защита от заклинивания при упоре в препятствие
         timeout_ms  — максимальное время выполнения (None = авторасчёт)
     """
@@ -97,10 +96,10 @@ def go(
         state.heading = float(heading)
     target_heading = state.heading
 
-    # Нормализация скоростей
-    s_start = abs(start_speed)
+    # Нормализация скоростей (с гарантией страгивания даже назад)
+    s_start = max(15.0, abs(start_speed))
     s_max = max(s_start, abs(max_speed))
-    s_end = abs(end_speed)
+    s_end = max(12.0, abs(end_speed))
     step_accel = abs(accel_rate)
 
     v_scale = _voltage_scale()
@@ -115,14 +114,16 @@ def go(
     integral = 0.0
     prev_error = wrap_angle(target_heading - hub.imu.heading())
 
+    # Защита от ложного срабатывания на старте при движении назад
+    effective_grace_ms = max(STALL_GRACE_MS, 450)
+    effective_stall_timeout = max(STALL_TIMEOUT_MS, 250)
+
     timer = StopWatch()
     last_move_ms = 0
     if timeout_ms is None:
-        # Автоматический безопасный таймаут с запасом
         timeout_ms = int(abs(dist_mm) * 8 + 1500)
 
     while True:
-        # Пройденный путь по среднему значению обоих энкодеров (точнее, чем по одному колесу)
         moved_deg = (abs(left_drive.angle()) + abs(right_drive.angle())) * 0.5
         remaining_deg = target_deg - moved_deg
 
@@ -132,7 +133,7 @@ def go(
         if timer.time() > timeout_ms:
             break
 
-        # 1. Трапецеидальный профиль скорости без скачков на коротких дистанциях
+        # 1. Трапецеидальный профиль скорости с плавным выходом к точке остановки
         if moved_deg >= decel_start_deg and brake_deg > 0:
             if not decel_started:
                 decel_started = True
@@ -147,7 +148,6 @@ def go(
         # 2. Адаптивный PID-регулятор удержания курса
         error = wrap_angle(target_heading - hub.imu.heading())
 
-        # Интегральная часть с защитой от насыщения (anti-windup)
         if abs(error) < 15.0:
             integral = _clamp(integral + error * 0.005, -20.0, 20.0)
         else:
@@ -156,8 +156,6 @@ def go(
         derivative = error - prev_error
         prev_error = error
 
-        # Адаптация: если робот наехал на стык/препятствие (ошибка > 2°),
-        # усиливаем реакцию пропорционально отклонению для быстрого возврата на траекторию
         adaptive_kp = kp * (1.0 + DRIVE_ADAPT_GAIN * abs(error))
 
         correction = (adaptive_kp * error) + (ki * integral) + (kd * derivative)
@@ -171,21 +169,28 @@ def go(
         left_drive.dc(left_power)
         right_drive.dc(right_power)
 
-        # 4. Защита от заклинивания (игнорирует первые STALL_GRACE_MS на плавном старте)
+        # 4. Защита от заклинивания (игнорирует фазу старта, чтобы не обрывать ход назад на 4 мм)
         if stall_stop:
             now = timer.time()
             avg_wheel_speed = (abs(left_drive.speed()) + abs(right_drive.speed())) * 0.5
             if avg_wheel_speed > STALL_SPEED_DEG_S:
                 last_move_ms = now
-            elif now > STALL_GRACE_MS and (now - last_move_ms) > STALL_TIMEOUT_MS:
+            elif now > effective_grace_ms and (now - last_move_ms) > effective_stall_timeout:
                 break
 
         wait(5)
 
     if brake:
+        if hard_stop:
+            # Короткий активный контр-импульс против инерции перед фиксацией валов
+            counter_power = -direction * _clamp(current_speed * 0.9, 18.0, 35.0)
+            left_drive.dc(counter_power)
+            right_drive.dc(counter_power)
+            wait(25)
+
         left_drive.hold()
         right_drive.hold()
-        wait(30)
+        wait(60)
     else:
         left_drive.dc(0)
         right_drive.dc(0)
@@ -201,7 +206,7 @@ def align_wall(power=-35, timeout_ms=1000, reset_angle=0.0):
 
     left_drive.dc(safe_power)
     right_drive.dc(safe_power)
-    wait(150)  # Даём моторам тронуться
+    wait(150)
 
     timer = StopWatch()
     while timer.time() < timeout_ms:
@@ -215,4 +220,4 @@ def align_wall(power=-35, timeout_ms=1000, reset_angle=0.0):
 
     hub.imu.reset_heading(reset_angle)
     state.heading = float(reset_angle)
-    wait(40)    
+    wait(40)

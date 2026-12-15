@@ -19,7 +19,7 @@ TEST_PIVOT_MIN_POWER = PIVOT_MIN_POWER
 TEST_PIVOT_TOL = PIVOT_TOLERANCE
 
 # Параметры тестовых поворотов
-TEST_POWER = 90                       # Максимальная мощность теста
+TEST_POWER = 60                       # Максимальная мощность теста
 TEST_ANGLES = [90, -90, 180]          # Серия углов для танкового поворота
 TEST_PIVOT = True                     # Тестировать ли одноколёсные повороты (pivot)
 
